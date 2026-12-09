@@ -51,6 +51,8 @@ private fun ScanApp() {
         hasPermission = it
     }
     var recognizedText by remember { mutableStateOf("") }
+    var originalOcrText by remember { mutableStateOf("") }
+    var fields by remember { mutableStateOf(WorkOrderFields()) }
     var status by remember { mutableStateOf("將工作單平放在畫面內，確認文字清楚後拍照。") }
     var busy by remember { mutableStateOf(false) }
     var showResult by remember { mutableStateOf(false) }
@@ -64,12 +66,17 @@ private fun ScanApp() {
     } else if (showResult) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("辨識結果確認", style = MaterialTheme.typography.headlineSmall)
-            Text("請核對工作單編號、日期、料號與數量；辨識文字可直接修改。")
-            OutlinedTextField(
-                value = recognizedText, onValueChange = { recognizedText = it },
-                modifier = Modifier.fillMaxWidth().height(360.dp),
-                label = { Text("OCR 辨識文字") }, minLines = 10
-            )
+            Text("固定欄位擷取；日期與數量完全照辨識結果填入，不自動換算或校正。")
+            WorkOrderField("卡號", fields.cardNo) { fields = fields.copy(cardNo = it) }
+            WorkOrderField("開單日", fields.openDate) { fields = fields.copy(openDate = it) }
+            WorkOrderField("客戶名稱", fields.customer) { fields = fields.copy(customer = it) }
+            WorkOrderField("訂單號碼", fields.orderNo) { fields = fields.copy(orderNo = it) }
+            WorkOrderField("交貨數量", fields.quantity) { fields = fields.copy(quantity = it) }
+            WorkOrderField("品名規格", fields.productSpec) { fields = fields.copy(productSpec = it) }
+            WorkOrderField("交貨日期", fields.deliveryDate) { fields = fields.copy(deliveryDate = it) }
+            Text("OCR 原始文字（完整保留，不隨欄位修改而變動）", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(value = originalOcrText, onValueChange = {}, modifier = Modifier.fillMaxWidth().height(240.dp), label = { Text("原始辨識內容") }, minLines = 8, readOnly = true)
+            OutlinedTextField(value = recognizedText, onValueChange = { recognizedText = it }, modifier = Modifier.fillMaxWidth().height(240.dp), label = { Text("可編輯 OCR 全文") }, minLines = 8)
             Text("目前是 OCR 與相機測試階段，尚未連接 Google Sheets，按鈕不會送出資料。")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = { showResult = false; status = "可重新拍攝工作單。" }) { Text("重新掃描") }
@@ -97,6 +104,8 @@ private fun ScanApp() {
                         recognizer.process(inputImage)
                             .addOnSuccessListener { visionText ->
                                 recognizedText = visionText.text.replace("\u0000", "").replace("\r\n", "\n").trim()
+                                originalOcrText = recognizedText
+                                fields = parseWorkOrderFields(originalOcrText)
                                 status = if (recognizedText.isBlank()) {
                                     "沒有辨識到文字。請調整光線、對焦及紙張角度後重拍。"
                                 } else {
@@ -209,4 +218,36 @@ private fun CameraScreen(
             ) { Text(if (busy) "辨識中…" else "拍照辨識") }
         }
     }
+}
+
+
+private data class WorkOrderFields(
+    val cardNo: String = "",
+    val openDate: String = "",
+    val customer: String = "",
+    val orderNo: String = "",
+    val quantity: String = "",
+    val productSpec: String = "",
+    val deliveryDate: String = ""
+)
+
+private fun parseWorkOrderFields(text: String): WorkOrderFields {
+    fun value(label: String): String {
+        val pattern = Regex("(?im)^\\s*" + Regex.escape(label) + "\\s*[:：]\\s*(.*)$")
+        return pattern.find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    }
+    return WorkOrderFields(
+        cardNo = value("卡號"),
+        openDate = value("開單日"),
+        customer = value("客戶名稱"),
+        orderNo = value("訂單號碼"),
+        quantity = value("交貨數量"),
+        productSpec = value("品名規格"),
+        deliveryDate = value("交貨日期")
+    )
+}
+
+@Composable
+private fun WorkOrderField(label: String, value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(value = value, onValueChange = onValueChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true)
 }
